@@ -29,7 +29,7 @@ let package = Package(
     defaultLocalization: "ru",
     platforms: [.macOS(.v14)],
     dependencies: [
-        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.19"),
+        .package(url: "https://github.com/weichsel/ZIPFoundation.git", from: "0.9.21"),
     ],
     targets: targets
 )
