@@ -15,7 +15,7 @@ jobs:
     name: Core tests (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    container: swift:6.2-noble
+    container: swift:6.2-noble@sha256:576698469fd3cf95b2abdeb91a7571d3afcd91806c87283dd01d564803554c0f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run tests
