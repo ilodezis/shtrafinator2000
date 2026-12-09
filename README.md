@@ -9,7 +9,7 @@
 
 ## Установка
 
-Скачайте `Shtrafinator_2000_macOS.pkg` из [последнего релиза](../../releases/latest) и запустите. Установщик кладёт приложение в «Программы» и снимает с него карантин: сборка подписана без сертификата Apple, и без этого Gatekeeper не дал бы её открыть.
+Скачайте `Shtrafinator_2000_macOS.dmg` из [последнего релиза](../../releases/latest), откройте образ и перетащите приложение в «Программы». Релизная сборка подписана сертификатом Apple Developer ID и нотаризована Apple, так что открывается без предупреждений Gatekeeper.
 
 Нужна macOS 14 или новее, Mac на Apple Silicon или Intel.
 
@@ -50,7 +50,7 @@
 swift test                      # тесты ядра
 swift run Shtrafinator          # запуск из терминала
 scripts/build-app.sh            # dist/Shtrafinator_2000.app, arm64 + x86_64
-scripts/build-app.sh --pkg      # плюс установщик .pkg
+scripts/build-app.sh --dmg      # плюс образ .dmg
 ```
 
 Версия берётся из `VERSION` (по умолчанию `2.0.0`). Релиз собирается в GitHub Actions при пуше тега `v*`.
@@ -62,7 +62,7 @@ Sources/ShtrafinatorCore/   ядро: реестр, уведомления, ск
 Sources/Shtrafinator/       интерфейс на SwiftUI
 Tests/                      тесты и фикстуры .xlsx
 Resources/                  шаблон .docx и логотип
-scripts/build-app.sh        сборка .app и .pkg
+scripts/build-app.sh        сборка .app и .dmg
 ```
 
 ## Лицензия
