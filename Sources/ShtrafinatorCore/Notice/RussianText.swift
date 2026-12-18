@@ -92,31 +92,25 @@ public enum RussianText {
         return (value < 0 ? "-" : "") + groups.joined(separator: " ")
     }
 
-    /// «243 322 руб. (двести сорок три тысячи … рубля 00 копеек).»
-    /// Штраф округляется до целых по-банковски, как и раньше: 1000,5 → 1000.
-    public static func formatFine(_ value: Double) throws -> String {
+    // Keep the existing whole-ruble rounding rule. The template supplies the currency labels.
+    static func fineFields(_ value: Double) throws -> (digits: String, words: String) {
         let rounded = value.rounded(.toNearestOrEven)
         guard rounded.isFinite else { throw ShtrafinatorError.fineMissing }
+        guard rounded >= 0 else { throw ShtrafinatorError.fineNegative(Int64(exactly: rounded) ?? .min) }
         guard rounded <= Double(maxFine) else {
-            throw ShtrafinatorError.fineTooLarge(rounded < 9e18 ? Int64(rounded) : .max)
+            throw ShtrafinatorError.fineTooLarge(Int64(exactly: rounded) ?? .max)
         }
         let rubles = Int64(rounded)
-        return "\(groupThousands(rubles)) руб. (\(try rublesInWords(rubles)) 00 копеек)."
+        let words = try rublesInWords(rubles).split(separator: " ").dropLast().joined(separator: " ")
+        return (groupThousands(rubles), words)
     }
 
-    /// 0.0186 → «1,86».
-    public static func formatFraudShare(_ value: Double) -> String {
-        String(format: "%.2f", value * 100).replacingOccurrences(of: ".", with: ",")
-    }
-
-    /// «февраль 2026».
     public static func formatPeriod(_ date: CalendarDate) -> String {
-        "\(monthsNominative[date.month - 1]) \(date.year)"
+        "\(monthsNominative[date.month - 1]) \(date.year) года"
     }
 
-    /// «б/н от 01.02.2026г.»
     public static func formatLetterDate(_ date: CalendarDate) -> String {
-        String(format: "б/н от %02d.%02d.%04dг.", date.day, date.month, date.year)
+        String(format: "%02d.%02d.%04d", date.day, date.month, date.year)
     }
 
     // MARK: - Склонение ФИО в дательный падеж

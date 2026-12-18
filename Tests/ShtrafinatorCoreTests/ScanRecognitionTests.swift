@@ -15,6 +15,17 @@ final class ScanRecognitionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(info.confidence, 0.85)
     }
 
+    func testChargebackNoticeWithLongIdentifiers() {
+        let info = CompanyRecognition.parse([
+            "ОГРНИП 312345678901234", "ИНН 123456789012",
+            "Уведомление о начислении штрафа и порядке его удержания",
+            "ИП Иванов Иван Иванович (далее – «Предприятие»)",
+        ])
+        XCTAssertEqual(info.companyName, "ИП Иванов Иван Иванович")
+        XCTAssertEqual(info.inn, "123456789012")
+        XCTAssertEqual(info.ogrn, "312345678901234")
+    }
+
     func testHeaderAnchorExtractsCompanyAndRequisites() {
         let lines = [
             "Исх. № 100",

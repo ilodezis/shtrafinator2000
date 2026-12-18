@@ -16,10 +16,10 @@ public struct CompanyInfo: Equatable, Sendable {
 public enum CompanyRecognition {
     private static let legalForms = ["ООО", "ИП", "АО", "ПАО", "ЗАО"]
 
-    private static let innPattern = Pattern(#"ИНН\D{0,4}(\d{10}|\d{12})"#, caseInsensitive: true)
-    private static let ogrnPattern = Pattern(#"ОГРН(?:ИП)?\D{0,4}(\d{13}|\d{15})"#, caseInsensitive: true)
+    private static let innPattern = Pattern(#"ИНН\D{0,4}(\d{12}|\d{10})"#, caseInsensitive: true)
+    private static let ogrnPattern = Pattern(#"ОГРН(?:ИП)?\D{0,4}(\d{15}|\d{13})"#, caseInsensitive: true)
     private static let bodyPattern = Pattern(
-        #"Между\s+([^\n\r\(]+?)\s*\(далее\s*[–—\-]?\s*[«"']?Предприяти"#, caseInsensitive: true
+        #"(?:Между|порядке\s+его\s+удержания)\s+([^\n\r\(]+?)\s*\(далее\s*[–—\-]?\s*[«"']?Предприяти"#, caseInsensitive: true
     )
     private static let trailingPunctuation = Pattern(#"[\s\.\,]+$"#)
     private static let legalLine = Pattern(#"^(?:(?:ООО|ИП|АО|ПАО|ЗАО)\s+[«"']?[А-ЯЁа-яёA-Za-z0-9\s\.\-–—]+[»"']?)"#)

@@ -54,27 +54,13 @@ enum NumberParsing {
     static func number(_ value: CellValue?) -> Double? {
         switch value {
         case .number(let n): return n.isFinite ? n : nil
-        case .string(let s): return parse(s).map { $0.value }
+        case .string(let s): return parse(s)
         default: return nil
         }
     }
 
-    /// Доля фрода: число как есть (0.0186), текст «1,86%» → 0.0186.
-    static func fraction(_ value: CellValue?) -> Double? {
-        switch value {
-        case .number(let n): return n.isFinite ? n : nil
-        case .string(let s):
-            guard let parsed = parse(s) else { return nil }
-            return parsed.hadPercent ? parsed.value / 100 : parsed.value
-        default: return nil
-        }
-    }
-
-    private static func parse(_ text: String) -> (value: Double, hadPercent: Bool)? {
-        var s = text.trimmed
-        let hadPercent = s.hasSuffix("%")
-        if hadPercent { s.removeLast() }
-        s = s.replacingOccurrences(of: "\u{00A0}", with: "")
+    private static func parse(_ text: String) -> Double? {
+        let s = text.trimmed.replacingOccurrences(of: "\u{00A0}", with: "")
             .replacingOccurrences(of: "\u{202F}", with: "")
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "₽", with: "")
@@ -82,6 +68,6 @@ enum NumberParsing {
             .replacingOccurrences(of: "руб", with: "")
             .replacingOccurrences(of: ",", with: ".")
         guard !s.isEmpty, let value = Double(s), value.isFinite else { return nil }
-        return (value, hadPercent)
+        return value
     }
 }

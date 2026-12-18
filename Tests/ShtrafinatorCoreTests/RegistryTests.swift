@@ -22,6 +22,68 @@ final class RegistryTests: XCTestCase {
         XCTAssertTrue(Registry.headerMatches("Отчётный период", [["отчетный", "период"]]))
     }
 
+    func testDoNotMistakeJulyForCompanyOrPeriodForFine() {
+        let sheet = Worksheet(name: "Для соп-я", cells: [
+            1: [1: .string("ГД"), 2: .string("% фрода от оборота июль"),
+                3: .string("Отчетный период (= штрафуем за показатели этого месяца)"),
+                4: .string("Штраф 5% от оборота"), 5: .string("ФИО менеджера")],
+        ], maxRow: 1, maxColumn: 5)
+        let columns = Registry.columns(in: sheet)
+        XCTAssertNil(columns[.companyName])
+        XCTAssertEqual(columns[.director], 1)
+        XCTAssertEqual(columns[.period], 3)
+        XCTAssertEqual(columns[.fine], 4)
+    }
+
+    private var support: Worksheet {
+        Worksheet(name: "Для соп-я", cells: [
+            1: [1: .string(" ГД "), 2: .string("Решение (да/нет)"), 3: .string("Штраф"),
+                4: .string("ОГРН"), 5: .string("Почта владельца ЛК")],
+            2: [1: .string("Иванов Иван Иванович"), 2: .string(" ДА "), 3: .number(800),
+                4: .number(1027700123456), 5: .string("test@example.com")],
+            3: [2: .string("нет"), 3: .number(500)],
+        ], maxRow: 3, maxColumn: 5)
+    }
+
+    private var registry: Worksheet {
+        Worksheet(name: "Реестр", cells: [
+            1: [1: .string("ОГРН"), 2: .string("ЮЛ"), 3: .string("ИНН"), 4: .string("Отчётный период"),
+                5: .string("Решение"), 6: .string("Штраф"), 7: .string("ГД")],
+            2: [1: .number(999), 2: .string("ООО Другая")],
+            3: [1: .string("1027700123456"), 2: .string("ООО Тест"), 3: .string("0123456789"),
+                4: .string("01.08.2026"), 5: .string("нет"), 6: .number(9999), 7: .string("Другой")],
+        ], maxRow: 3, maxColumn: 7)
+    }
+
+    func testSupportOwnsDecisionsAndFinesWithoutFraudColumns() throws {
+        let data = try Registry.read(support) { registry }
+        XCTAssertEqual(data.records, [NoticeRecord(
+            period: TestSupport.date(2026, 8, 1), inn: "0123456789", companyName: "ООО Тест", fine: 800,
+            rowNumber: 2, director: "Иванов Иван Иванович", ogrn: "1027700123456", email: "test@example.com"
+        )])
+    }
+
+    func testIncompleteOrAmbiguousLookupStopsGeneration() {
+        var source = registry
+        source.cells[2] = source.cells[3]
+        XCTAssertThrowsError(try Registry.read(support) { source })
+        source.cells[2] = nil
+        source.cells[3]?[3] = nil
+        XCTAssertThrowsError(try Registry.read(support) { source })
+        source.cells[3] = nil
+        XCTAssertThrowsError(try Registry.read(support) { source })
+    }
+
+    func testFullSupportSheetDoesNotConsultRegistry() throws {
+        var sheet = registry
+        sheet.cells[3]?[5] = .string("да")
+        let data = try Registry.read(sheet) {
+            XCTFail("Unexpected lookup")
+            return nil
+        }
+        XCTAssertEqual(data.records.first?.fine, 9999)
+    }
+
     // MARK: - Даты
 
     func testCoerceDateFromCellValues() {
@@ -54,7 +116,6 @@ final class RegistryTests: XCTestCase {
         XCTAssertEqual(record.period, d2026_02_01)
         XCTAssertEqual(record.inn, "1234567890")
         XCTAssertEqual(record.fine, 5000)
-        XCTAssertEqual(try XCTUnwrap(record.fraudShare), 0.01, accuracy: 1e-12)
     }
 
     func testMissingOptionalColumnsGiveNil() throws {
@@ -85,15 +146,13 @@ final class RegistryTests: XCTestCase {
         XCTAssertEqual(ip.period, d2026_02_01)
         XCTAssertEqual(ip.inn, "7701234567")
         XCTAssertEqual(ip.fine, 243322)
-        XCTAssertEqual(try XCTUnwrap(ip.fraudShare), 0.0186, accuracy: 1e-12)
         XCTAssertEqual(ip.rowNumber, 2)
 
-        // текстовые значения: «30 000» и «1,86%» понимаются (раньше падало на всём файле)
+        // Text amounts can contain spaces.
         let text = records[1]
         XCTAssertEqual(text.period, CalendarDate(year: 2026, month: 4, day: 1))
         XCTAssertEqual(text.inn, "502409876543")
         XCTAssertEqual(text.fine, 30000)
-        XCTAssertEqual(try XCTUnwrap(text.fraudShare), 0.0186, accuracy: 1e-12)
     }
 
     func testUnreadableFineIsNilNotFatal() throws {

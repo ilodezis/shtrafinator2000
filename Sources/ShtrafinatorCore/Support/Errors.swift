@@ -11,6 +11,7 @@ public enum ShtrafinatorError: LocalizedError, Equatable, Sendable {
     case fineMissing
     case fineNegative(Int64)
     case fineTooLarge(Int64)
+    case invalidTemplate
     case templateUnavailable
 
     public var errorDescription: String? {
@@ -35,6 +36,8 @@ public enum ShtrafinatorError: LocalizedError, Equatable, Sendable {
             return "Сумма штрафа не может быть отрицательной: \(amount)"
         case .fineTooLarge(let amount):
             return "Сумма штрафа слишком велика для прописи: \(amount)"
+        case .invalidTemplate:
+            return "Проверь поля в шаблоне уведомления. Состав полей изменился."
         case .templateUnavailable:
             return "Не найден шаблон уведомления"
         }

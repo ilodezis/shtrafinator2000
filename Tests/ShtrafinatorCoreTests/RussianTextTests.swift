@@ -77,32 +77,23 @@ final class RussianTextTests: XCTestCase {
 
     // MARK: - Форматирование штрафа
 
-    func testFormatFineWithWords() throws {
-        XCTAssertEqual(try RussianText.formatFine(243322), "243 322 руб. (двести сорок три тысячи триста двадцать два рубля 00 копеек).")
-        XCTAssertEqual(try RussianText.formatFine(30000.0), "30 000 руб. (тридцать тысяч рублей 00 копеек).")
-        XCTAssertEqual(try RussianText.formatFine(1), "1 руб. (один рубль 00 копеек).")
+    func testFineFieldsDoNotRepeatCurrencyFromTemplate() throws {
+        let fine = try RussianText.fineFields(243322)
+        XCTAssertEqual(fine.digits, "243 322")
+        XCTAssertEqual(fine.words, "двести сорок три тысячи триста двадцать два")
+        XCTAssertEqual(try RussianText.fineFields(30000).words, "тридцать тысяч")
+        XCTAssertEqual(try RussianText.fineFields(1).words, "один")
+        XCTAssertEqual(try RussianText.fineFields(0).words, "ноль")
     }
 
     func testFineKopecksRoundToWholeRublesConsistently() throws {
-        XCTAssertEqual(try RussianText.formatFine(1000.49), "1 000 руб. (одна тысяча рублей 00 копеек).")
-        // банковское округление: 1000,5 → 1000, 1001,5 → 1002
-        XCTAssertEqual(try RussianText.formatFine(1000.5), "1 000 руб. (одна тысяча рублей 00 копеек).")
-        XCTAssertEqual(try RussianText.formatFine(1001.5), "1 002 руб. (одна тысяча два рубля 00 копеек).")
-        XCTAssertEqual(try RussianText.formatFine(2.5), "2 руб. (два рубля 00 копеек).")
-    }
-
-    func testFineWithNonFiniteValueThrows() {
-        XCTAssertThrowsError(try RussianText.formatFine(.nan)) { error in
-            XCTAssertEqual(error as? ShtrafinatorError, ShtrafinatorError.fineMissing)
-        }
-    }
-
-    func testFormatFraudShare() {
-        XCTAssertEqual(RussianText.formatFraudShare(0.0186), "1,86")
-        XCTAssertEqual(RussianText.formatFraudShare(0.01), "1,00")
-        XCTAssertEqual(RussianText.formatFraudShare(0.12345), "12,35")
-        XCTAssertEqual(RussianText.formatFraudShare(1.0), "100,00")
-        XCTAssertEqual(RussianText.formatFraudShare(0.0), "0,00")
+        XCTAssertEqual(try RussianText.fineFields(1000.49).digits, "1 000")
+        XCTAssertEqual(try RussianText.fineFields(1000.5).words, "одна тысяча")
+        XCTAssertEqual(try RussianText.fineFields(1001.5).digits, "1 002")
+        XCTAssertEqual(try RussianText.fineFields(2.5).words, "два")
+        XCTAssertThrowsError(try RussianText.fineFields(.nan))
+        XCTAssertThrowsError(try RussianText.fineFields(-1))
+        XCTAssertThrowsError(try RussianText.fineFields(1e30))
     }
 
     // MARK: - Склонение ФИО (дательный падеж)

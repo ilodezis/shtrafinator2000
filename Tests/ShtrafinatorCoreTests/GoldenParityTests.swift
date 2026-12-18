@@ -2,8 +2,7 @@ import Foundation
 import XCTest
 @testable import ShtrafinatorCore
 
-/// Сверка с `golden.json`, который получен от ИСХОДНОГО Python-кода:
-/// суммы прописью, штрафы, доли, нечёткое сопоставление, интервал подписи и текст готового документа.
+/// Reference values for number spelling, matching and the complete notice.
 final class GoldenParityTests: XCTestCase {
     private static func load() throws -> [String: Any] {
         let url = try TestSupport.fixture("golden.json")
@@ -29,29 +28,6 @@ final class GoldenParityTests: XCTestCase {
         for (key, expected) in table {
             let amount = try XCTUnwrap(Int64(key), "ключ \(key)")
             XCTAssertEqual(try RussianText.rublesInWords(amount), expected, "сумма \(amount)")
-        }
-    }
-
-    // MARK: - Штрафы
-
-    func testFineFormattingMatchesPython() throws {
-        let table = try XCTUnwrap(try Self.section("fine") as? [String: String])
-        XCTAssertGreaterThan(table.count, 5)
-        for (key, expected) in table {
-            // ключ — repr числа из Python: "30000.0", "243322", "1000.5"
-            let value = try XCTUnwrap(Double(key), "ключ \(key)")
-            XCTAssertEqual(try RussianText.formatFine(value), expected, "штраф \(key)")
-        }
-    }
-
-    // MARK: - Доли фрода
-
-    func testFraudShareMatchesPython() throws {
-        let table = try XCTUnwrap(try Self.section("fraud") as? [String: String])
-        XCTAssertGreaterThan(table.count, 3)
-        for (key, expected) in table {
-            let value = try XCTUnwrap(Double(key), "ключ \(key)")
-            XCTAssertEqual(RussianText.formatFraudShare(value), expected, "доля \(key)")
         }
     }
 
@@ -84,27 +60,9 @@ final class GoldenParityTests: XCTestCase {
         }
     }
 
-    // MARK: - Интервал перед подписью
-
-    func testSignatureSpacingMatchesPython() throws {
-        let cases = try XCTUnwrap(try Self.section("spacing") as? [[Any]])
-        XCTAssertGreaterThan(cases.count, 2)
-        for item in cases {
-            let dict = try XCTUnwrap(item[0] as? [String: Any])
-            let expected = try XCTUnwrap(item[1] as? Int)
-            let record = NoticeRecord(
-                companyName: try XCTUnwrap(dict["yl"] as? String),
-                fine: try XCTUnwrap(dict["fine"] as? Double),
-                director: dict["director"] as? String,
-                email: dict["email"] as? String
-            )
-            XCTAssertEqual(NoticeTemplate.signatureSpacing(for: record), expected, "запись \(dict["yl"] ?? "")")
-        }
-    }
-
     // MARK: - Готовый документ
 
-    func testFilledDocumentTextMatchesPython() throws {
+    func testFilledNoticeMatchesTemplate() throws {
         let golden = try XCTUnwrap(try Self.section("document") as? [String: Any])
         let recordDict = try XCTUnwrap(golden["record"] as? [String: Any])
 
@@ -113,7 +71,6 @@ final class GoldenParityTests: XCTestCase {
             inn: try XCTUnwrap(recordDict["inn"] as? String),
             companyName: try XCTUnwrap(recordDict["yl"] as? String),
             fine: try XCTUnwrap(recordDict["fine"] as? Double),
-            fraudShare: try XCTUnwrap(recordDict["fraud_pct"] as? Double),
             director: recordDict["director"] as? String,
             ogrn: recordDict["ogrn"] as? String,
             email: recordDict["email"] as? String

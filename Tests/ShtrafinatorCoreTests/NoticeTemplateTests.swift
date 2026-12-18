@@ -52,7 +52,7 @@ final class NoticeTemplateTests: XCTestCase {
 
     func testShortRecordGetsMaximumSpacing() {
         let record = NoticeRecord(companyName: "ООО «Ромашка»", fine: 50000)
-        XCTAssertEqual(NoticeTemplate.signatureSpacing(for: record), 2800)
+        XCTAssertEqual(NoticeTemplate.signatureSpacing(for: record), 1450)
     }
 
     func testMediumRecordGetsReducedSpacing() {
@@ -61,7 +61,7 @@ final class NoticeTemplateTests: XCTestCase {
             fine: 345678, director: "Константинов Александр Сергеевич"
         )
         let spacing = NoticeTemplate.signatureSpacing(for: record)
-        XCTAssertTrue((1800..<2800).contains(spacing), "spacing = \(spacing)")
+        XCTAssertTrue((100..<1450).contains(spacing), "spacing = \(spacing)")
     }
 
     func testLongRecordIsScaledDownButNotBelowFloor() {
@@ -99,7 +99,7 @@ final class NoticeTemplateTests: XCTestCase {
         )
         let (text, _, _) = try fill(record)
         XCTAssertTrue(
-            text.contains("в размере 243 322 руб. (двести сорок три тысячи триста двадцать два рубля 00 копеек)."),
+            text.contains("в размере 243 322 (двести сорок три тысячи триста двадцать два) руб. 00 коп."),
             text
         )
     }
@@ -109,7 +109,7 @@ final class NoticeTemplateTests: XCTestCase {
         XCTAssertTrue(text.contains("Боваренко Сергею Владимировичу"))
         XCTAssertTrue(text.contains("1234567890123"))
         XCTAssertTrue(text.contains("test@atlantic.it"))
-        XCTAssertTrue(text.contains("б/н от 15.03.2026г."))
+        XCTAssertTrue(text.contains("б/н от 15.03.2026 г."))
         XCTAssertFalse(warnings.contains("Руководитель не указан"))
         XCTAssertFalse(warnings.contains("ОГРН не указан"))
         XCTAssertFalse(warnings.contains("Email не указан"))
@@ -123,13 +123,13 @@ final class NoticeTemplateTests: XCTestCase {
 
     func testDefaultSignatoryIsPlaceholderWithWarning() throws {
         let (text, warnings, _) = try fill(TestSupport.sampleRecord())
-        XCTAssertTrue(text.contains("____________/[Подписант не указан]"))
+        XCTAssertTrue(text.contains("____________ /[Подписант не указан]/"))
         XCTAssertTrue(warnings.contains("Подписант не указан"))
     }
 
     func testCustomSignatoryIsInjected() throws {
         let (text, warnings, _) = try fill(TestSupport.sampleRecord(), signatory: "Петров П.П.")
-        XCTAssertTrue(text.contains("____________/Петров П.П."))
+        XCTAssertTrue(text.contains("____________ /Петров П.П./"))
         XCTAssertFalse(warnings.contains("Подписант не указан"))
     }
 
@@ -139,15 +139,14 @@ final class NoticeTemplateTests: XCTestCase {
         XCTAssertTrue(text.contains("[Период не указан]"))
     }
 
-    func testMissingFraudShareAndOptionalFieldsGetPlaceholdersAndWarnings() throws {
-        var record = TestSupport.sampleRecord(director: nil, ogrn: nil, email: nil)
-        record.fraudShare = nil
+    func testMissingOptionalFieldsGetPlaceholdersAndWarnings() throws {
+        let record = TestSupport.sampleRecord(director: nil, ogrn: nil, email: nil)
         let (text, warnings, _) = try fill(record)
-        XCTAssertTrue(text.contains("[% не указан]"))
+        XCTAssertFalse(text.contains("[%"))
         XCTAssertTrue(text.contains("[ОГРН не указан]"))
         XCTAssertTrue(text.contains("[Email не указан]"))
         XCTAssertTrue(text.contains("[Руководитель не указан]"))
-        XCTAssertTrue(warnings.contains("% фрода не указан"))
+        XCTAssertFalse(warnings.contains { $0.contains("%") })
         XCTAssertTrue(warnings.contains("ОГРН не указан"))
         XCTAssertTrue(warnings.contains("Email не указан"))
         XCTAssertTrue(warnings.contains("Руководитель не указан"))
@@ -164,26 +163,48 @@ final class NoticeTemplateTests: XCTestCase {
         let (_, _, docx) = try fill(TestSupport.sampleRecord())
         let root = try TestSupport.part(docx, "word/document.xml")
 
-        // Ширины колонок первой таблицы: 5845 и 3500
+        // Ширины колонок первой таблицы: 4962 и 4383
         let table = try XCTUnwrap(root.descendants(named: "tbl").first)
         let grid = try XCTUnwrap(table.firstChild(named: "tblGrid"))
         let gridCols = grid.childElements(named: "gridCol")
         XCTAssertGreaterThanOrEqual(gridCols.count, 2)
-        XCTAssertEqual(gridCols[0].attributeValue("w"), "5845")
-        XCTAssertEqual(gridCols[1].attributeValue("w"), "3500")
+        XCTAssertEqual(gridCols[0].attributeValue("w"), "4962")
+        XCTAssertEqual(gridCols[1].attributeValue("w"), "4383")
 
         let row = try XCTUnwrap(table.descendants(named: "tr").first)
         let cells = row.childElements(named: "tc")
         XCTAssertGreaterThanOrEqual(cells.count, 2)
-        XCTAssertEqual(cells[0].descendants(named: "tcW").first?.attributeValue("w"), "5845")
-        XCTAssertEqual(cells[1].descendants(named: "tcW").first?.attributeValue("w"), "3500")
+        XCTAssertEqual(cells[0].descendants(named: "tcW").first?.attributeValue("w"), "4962")
+        XCTAssertEqual(cells[1].descendants(named: "tcW").first?.attributeValue("w"), "4383")
 
-        // Двойной пробел в ОГРН и в «–  «Условия»» убран
         let text = try TestSupport.documentText(docx)
-        XCTAssertFalse(text.contains("ОГРН  "))
         XCTAssertTrue(text.contains("ОГРН 1234567890123"))
-        XCTAssertFalse(text.contains("–  «Условия»"))
-        XCTAssertTrue(text.contains("– «Условия»"))
+        XCTAssertFalse(text.contains("ОГРН(ИП)"))
+        XCTAssertTrue(text.contains("за февраль 2026 года доля"))
+        XCTAssertEqual(root.descendants(named: "footnoteReference").count, 2)
+        XCTAssertEqual(root.descendants(named: "tag").compactMap { $0.attributeValue("val") }, ["threshold_basis"])
+    }
+
+    func testEntrepreneurUsesExplicitDirectorOnceInHeader() throws {
+        let record = TestSupport.sampleRecord(
+            companyName: "ИП Иванов Иван Иванович", director: "Петров Платон Петрович", ogrn: "312345678901234"
+        )
+        let (text, warnings, _) = try fill(record, signatory: "И. И. Смирнов")
+        XCTAssertTrue(warnings.isEmpty)
+        XCTAssertTrue(text.contains("ИП Петрову Платону ПетровичуОГРНИП 312345678901234"))
+        XCTAssertEqual(text.components(separatedBy: record.companyName).count, 2)
+        XCTAssertFalse(text.contains("["))
+    }
+
+    func testUnknownFieldStopsGeneration() throws {
+        var parts = try ZipPackage(data: TestSupport.templateData())
+        let xml = try XCTUnwrap(parts["word/document.xml"])
+        parts["word/document.xml"] = Data(String(decoding: xml, as: UTF8.self)
+            .replacingOccurrences(of: "letter_no", with: "unknown_field").utf8)
+        let broken = try NoticeTemplate(data: parts.serialized())
+        XCTAssertThrowsError(try broken.fill(TestSupport.sampleRecord(), letterDate: TestSupport.date(2026, 8, 1))) {
+            XCTAssertEqual($0 as? ShtrafinatorError, .invalidTemplate)
+        }
     }
 
     // MARK: - Интервал перед таблицей подписи
@@ -200,7 +221,7 @@ final class NoticeTemplateTests: XCTestCase {
         let paragraph = elements[index - 1]
 
         let spacing = try XCTUnwrap(paragraph.descendants(named: "spacing").first)
-        XCTAssertEqual(spacing.attributeValue("after"), "2800")
+        XCTAssertEqual(spacing.attributeValue("after"), "1450")
     }
 
     func testSpacingPrecedesRunPropertiesInParagraphProperties() throws {

@@ -63,7 +63,7 @@ enum TestSupport {
     ) -> NoticeRecord {
         NoticeRecord(
             period: period, inn: "344708426365", companyName: companyName, fine: fine,
-            fraudShare: 0.0186, rowNumber: 2, director: director, ogrn: ogrn, email: email
+            rowNumber: 2, director: director, ogrn: ogrn, email: email
         )
     }
 }

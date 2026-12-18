@@ -28,21 +28,19 @@ public struct NoticeTemplate: Sendable {
         return (placeholderDirector, true)
     }
 
-    /// Отступ (в dxa) после последнего абзаца, чтобы прижать подпись к низу первой страницы,
-    /// не вылезая на вторую: 2800 для короткого письма, минус 260 за каждую лишнюю строку, минимум 100.
+    // The supplied template leaves 1450 twips before the signature. Reserve space for wrapped lines.
     public static func signatureSpacing(for record: NoticeRecord) -> Int {
-        let name = record.companyName
         let director = director(for: record).name
-        let email = record.email ?? ""
-        let fine = (try? RussianText.formatFine(record.fine ?? 0)) ?? ""
-
-        func extra(_ text: String, offset: Int, per: Int) -> Int {
-            max(0, Int((Double(text.scalarCount - offset) / Double(per)).rounded(.down)))
+        let name = isEntrepreneur(record) ? "" : record.companyName
+        let words = (try? RussianText.fineFields(record.fine ?? 0).words) ?? ""
+        let lines = [name, director, record.email ?? ""].reduce(0) {
+            $0 + max(0, $1.count - 1) / 28
         }
+        return max(100, 1450 - (lines + max(0, words.count - 45) / 65) * 320)
+    }
 
-        let headerExtra = extra(name, offset: 1, per: 25) + extra(director, offset: 1, per: 25) + extra(email, offset: 1, per: 25)
-        let bodyExtra = extra(name, offset: 20, per: 70) + extra(fine, offset: 55, per: 70)
-        return max(100, 2800 - (headerExtra + bodyExtra) * 260)
+    private static func isEntrepreneur(_ record: NoticeRecord) -> Bool {
+        record.companyName.trimmed.uppercased().hasPrefix("ИП ") || record.ogrn?.count == 15
     }
 
     /// Готовый .docx и список замечаний (что пришлось заменить заглушками).
@@ -60,14 +58,6 @@ public struct NoticeTemplate: Sendable {
         let (director, directorMissing) = Self.director(for: record)
         if directorMissing { warnings.append("Руководитель не указан") }
 
-        let fraudText: String
-        if let share = record.fraudShare {
-            fraudText = RussianText.formatFraudShare(share)
-        } else {
-            fraudText = "[% не указан]"
-            warnings.append("% фрода не указан")
-        }
-
         let periodText: String
         if let period = record.period {
             periodText = RussianText.formatPeriod(period)
@@ -77,7 +67,7 @@ public struct NoticeTemplate: Sendable {
         }
 
         guard let fineValue = record.fine else { throw ShtrafinatorError.fineMissing }
-        let fineText = try RussianText.formatFine(fineValue)
+        let fine = try RussianText.fineFields(fineValue)
 
         let ogrnText: String
         if let ogrn = record.ogrn, !ogrn.isEmpty {
@@ -100,37 +90,41 @@ public struct NoticeTemplate: Sendable {
         let document = try XMLDocument.parseOOXMLPreservingSpaces(documentData)
         guard let root = document.rootElement() else { throw ShtrafinatorError.templateUnavailable }
 
-        let sdts = root.descendants(named: "sdt")
-        if sdts.count != 12 {
-            warnings.append("Ожидалось 12 SDT, найдено \(sdts.count) — результат может быть некорректным")
-        }
-
-        // Поля шаблона (content controls) в порядке документа:
-        //  0 дата · 1 руководитель (абзац) · 2 название в шапке (абзац) · 3 ОГРН · 4 ИНН
-        //  5 email (внешний, содержит 6) · 7 название в тексте · 8 % фрода · 9 период · 10 штраф · 11 подпись
-        let replacements: [Int: (block: Bool, text: String, bold: Bool)] = [
-            0: (false, RussianText.formatLetterDate(letterDate), false),
-            1: (true, director, true),
-            2: (true, record.companyName, true),
-            3: (false, ogrnText, false),
-            4: (false, record.inn, false),
-            5: (false, emailText, false),
-            7: (false, record.companyName, false),
-            8: (false, fraudText, false),
-            9: (false, periodText, false),
-            10: (false, fineText, false),
-            11: (false, " ____________/\(signatoryText)", false),
+        let ip = Self.isEntrepreneur(record)
+        var fields = [
+            "letter_no": "б/н", "letter_date": RussianText.formatLetterDate(letterDate),
+            "payee": ip ? "ИП \(director)" : director,
+            "reg_type": ip ? "ОГРНИП" : "ОГРН", "reg_id": ogrnText, "inn": record.inn,
+            "email": emailText, "merchant_name": record.companyName, "month": periodText,
+            "threshold_basis": "в общей сумме", "rub": fine.digits, "rub_text": fine.words,
+            "kop": "00", "sig": signatoryText,
         ]
+        for control in root.descendants(named: "sdt") {
+            guard let tag = control.firstChild(named: "sdtPr")?.firstChild(named: "tag")?.attributeValue("val"),
+                  let value = fields.removeValue(forKey: tag),
+                  let content = control.firstChild(named: "sdtContent"),
+                  let run = content.firstChild(named: "r"), let text = run.firstChild(named: "t"),
+                  let parent = control.parent as? XMLElement, let position = control.indexInParent else {
+                throw ShtrafinatorError.invalidTemplate
+            }
 
-        // С конца, чтобы замена внешнего поля не мешала индексам остальных.
-        for index in replacements.keys.sorted(by: >) where index < sdts.count {
-            let (block, text, bold) = replacements[index]!
-            let sdt = sdts[index]
-            guard let parent = sdt.parent as? XMLElement, let position = sdt.indexInParent else { continue }
-            let replacement = block ? Self.makeParagraph(text, bold: bold) : Self.makeRun(text, bold: bold)
-            parent.insertChild(replacement, at: position)
+            // Word can split a placeholder across several runs. Keep the first run's typography.
+            text.stringValue = value
+            if tag == "payee" && !ip {
+                run.addChild(XMLElement.wordElement("br"))
+                let company = XMLElement.wordElement("t")
+                company.stringValue = record.companyName
+                run.addChild(company)
+            }
+            if tag == "threshold_basis" {
+                // Keep the template's dropdown so the operator can change the basis in Word.
+                continue
+            }
+            run.detach()
+            parent.insertChild(run, at: position)
             parent.removeChild(at: position + 1)
         }
+        guard fields.isEmpty else { throw ShtrafinatorError.invalidTemplate }
 
         Self.applySignatureSpacing(root: root, spacing: Self.signatureSpacing(for: record))
         package["word/document.xml"] = document.ooxmlDataRestoringSpaces()
@@ -145,47 +139,6 @@ public struct NoticeTemplate: Sendable {
         }
 
         return (try package.serialized(), warnings)
-    }
-
-    // MARK: - XML-строители
-
-    private static func runProperties(bold: Bool) -> XMLElement {
-        let rPr = XMLElement.wordElement("rPr")
-        let fonts = XMLElement.wordElement("rFonts")
-        fonts.setWordAttribute("ascii", "Candara")
-        fonts.setWordAttribute("hAnsi", "Candara")
-        fonts.setWordAttribute("cs", "Times New Roman")
-        rPr.addChild(fonts)
-        if bold { rPr.addChild(XMLElement.wordElement("b")) }
-        let size = XMLElement.wordElement("sz")
-        size.setWordAttribute("val", "22")
-        rPr.addChild(size)
-        let sizeCs = XMLElement.wordElement("szCs")
-        sizeCs.setWordAttribute("val", "22")
-        rPr.addChild(sizeCs)
-        return rPr
-    }
-
-    static func makeRun(_ text: String, bold: Bool) -> XMLElement {
-        let run = XMLElement.wordElement("r")
-        run.addChild(runProperties(bold: bold))
-        let t = XMLElement.wordElement("t")
-        t.stringValue = text
-        if let first = text.first, let last = text.last, first == " " || last == " " {
-            // swiftlint:disable:next force_cast
-            t.addAttribute(XMLNode.attribute(withName: "xml:space", stringValue: "preserve") as! XMLNode)
-        }
-        run.addChild(t)
-        return run
-    }
-
-    static func makeParagraph(_ text: String, bold: Bool) -> XMLElement {
-        let paragraph = XMLElement.wordElement("p")
-        let pPr = XMLElement.wordElement("pPr")
-        pPr.addChild(runProperties(bold: bold))
-        paragraph.addChild(pPr)
-        paragraph.addChild(makeRun(text, bold: bold))
-        return paragraph
     }
 
     /// Элементы `w:pPr`, которые по схеме идут после `w:spacing`.

@@ -7,7 +7,6 @@ public struct NoticeRecord: Equatable, Sendable {
     public var companyName: String
     /// `nil`, если сумма в ячейке не распозналась — такая строка даст ошибку генерации, а не уронит весь файл.
     public var fine: Double?
-    public var fraudShare: Double?
     public var rowNumber: Int
     public var director: String?
     public var ogrn: String?
@@ -15,14 +14,13 @@ public struct NoticeRecord: Equatable, Sendable {
 
     public init(
         period: CalendarDate? = nil, inn: String = "", companyName: String, fine: Double? = 0,
-        fraudShare: Double? = nil, rowNumber: Int = 0, director: String? = nil,
+        rowNumber: Int = 0, director: String? = nil,
         ogrn: String? = nil, email: String? = nil
     ) {
         self.period = period
         self.inn = inn
         self.companyName = companyName
         self.fine = fine
-        self.fraudShare = fraudShare
         self.rowNumber = rowNumber
         self.director = director
         self.ogrn = ogrn
@@ -31,8 +29,8 @@ public struct NoticeRecord: Equatable, Sendable {
 }
 
 public enum RegistryField: String, CaseIterable, Sendable {
-    case period, inn, companyName = "yl", fraudRub = "fraud_rub", fine, decision
-    case fraudShare = "fraud_pct", director, ogrn, email
+    case period, inn, companyName = "yl", fine, decision
+    case director, ogrn, email
 
     static let optional: Set<RegistryField> = [.director, .ogrn, .email]
 
@@ -42,10 +40,8 @@ public enum RegistryField: String, CaseIterable, Sendable {
         case .period: return [["отчетный", "период"]]
         case .inn: return [["инн"]]
         case .companyName: return [["юл"]]
-        case .fraudRub: return [["фрод", "руб"]]
         case .fine: return [["штраф"]]
         case .decision: return [["решение"]]
-        case .fraudShare: return [["% фрод"], ["фрода от оборота"]]
         case .director: return [["директор"], ["руководитель"], ["гендир"], ["фио"]]
         case .ogrn: return [["огрн"]]
         case .email: return [["email"], ["e-mail"], ["почта"]]
@@ -87,13 +83,22 @@ public enum Registry {
         return options.contains { option in option.allSatisfy { h.contains($0) } }
     }
 
-    static func findColumns(_ sheet: Worksheet) throws -> [RegistryField: Int] {
+    static func columns(in sheet: Worksheet) -> [RegistryField: Int] {
         var mapping: [RegistryField: Int] = [:]
         if sheet.maxColumn > 0 {
             for column in 1...sheet.maxColumn {
                 guard let value = sheet[1, column] else { continue }
                 let header = value.text
+                if normalize(header) == "гд" {
+                    mapping[.director] = column
+                    continue
+                }
                 for field in RegistryField.allCases where mapping[field] == nil {
+                    // "Июль" contains "юл" and the period description can contain "штрафуем".
+                    if field == .companyName && !normalize(header).split(whereSeparator: { !$0.isLetter }).contains("юл") {
+                        continue
+                    }
+                    if field == .fine && headerMatches(header, RegistryField.period.anchors) { continue }
                     if headerMatches(header, field.anchors) {
                         mapping[field] = column
                         break
@@ -101,31 +106,51 @@ public enum Registry {
                 }
             }
         }
-        let missing = RegistryField.allCases
-            .filter { mapping[$0] == nil && !RegistryField.optional.contains($0) }
-            .map(\.rawValue)
-            .sorted()
-        if !missing.isEmpty { throw ShtrafinatorError.missingColumns(missing) }
         return mapping
     }
 
-    static func openSheet(_ url: URL) throws -> Worksheet {
+    private static func load(_ url: URL) throws
+        -> (sheet: Worksheet, columns: Set<RegistryField>, records: [NoticeRecord]) {
         let workbook = try XLSXWorkbook(contentsOf: url)
         let name = workbook.sheetNames.first { $0 == preferredSheetName }
             ?? workbook.sheetNames.first { $0.lowercased().contains("соп") }
         guard let name else { throw ShtrafinatorError.sheetNotFound(available: workbook.sheetNames) }
-        return try workbook.worksheet(named: name)
+        let sheet = try workbook.worksheet(named: name)
+        let registryName = workbook.sheetNames.first { normalize($0) == "реестр" }
+        return try read(sheet) {
+            try registryName.map { try workbook.worksheet(named: $0) }
+        }
     }
 
-    /// Строки с решением «да» из листа «Для соп-я».
-    public static func readRecords(from url: URL) throws -> [NoticeRecord] {
-        let sheet = try openSheet(url)
-        return try records(in: sheet, columns: findColumns(sheet))
-    }
+    private static let identity: Set<RegistryField> = [.period, .inn, .companyName]
 
-    static func records(in sheet: Worksheet, columns: [RegistryField: Int]) -> [NoticeRecord] {
+    static func read(_ sheet: Worksheet, registry: () throws -> Worksheet?) throws
+        -> (sheet: Worksheet, columns: Set<RegistryField>, records: [NoticeRecord]) {
+        let mapping = columns(in: sheet)
+        var available = Set(mapping.keys)
+        let missing = identity.subtracting(available)
+        var index: [String: [[RegistryField: CellValue]]] = [:]
+
+        // Only borrow missing identity columns. The support sheet owns the decision and amount.
+        if !missing.isEmpty, mapping[.ogrn] != nil, let source = try registry() {
+            let lookup = columns(in: source)
+            if let key = lookup[.ogrn], missing.isSubset(of: lookup.keys) {
+                available.formUnion(missing)
+                for (row, cells) in source.cells where row > 1 {
+                    guard let id = cells[key]?.text.trimmed, !id.isEmpty else { continue }
+                    var values: [RegistryField: CellValue] = [:]
+                    for field in missing {
+                        values[field] = lookup[field].flatMap { cells[$0] }
+                    }
+                    index[id, default: []].append(values)
+                }
+            }
+        }
+        let required = Set(RegistryField.allCases).subtracting(RegistryField.optional).subtracting(available)
+        if !required.isEmpty { throw ShtrafinatorError.missingColumns(required.map(\.rawValue).sorted()) }
+
         func cell(_ row: Int, _ field: RegistryField) -> CellValue? {
-            columns[field].flatMap { sheet[row, $0] }
+            mapping[field].flatMap { sheet[row, $0] }
         }
         func optionalText(_ value: CellValue?) -> String? {
             guard let value else { return nil }
@@ -133,14 +158,25 @@ public enum Registry {
             return text.isEmpty ? nil : text
         }
 
-        guard sheet.maxRow >= 2 else { return [] }
+        guard sheet.maxRow >= 2 else { return (sheet, available, []) }
         var result: [NoticeRecord] = []
         for row in 2...sheet.maxRow {
             guard let decision = cell(row, .decision), decision.text.trimmed.lowercased() == "да" else { continue }
 
-            guard let periodCell = cell(row, .period),
-                  let innCell = cell(row, .inn),
-                  let nameCell = cell(row, .companyName),
+            var extra: [RegistryField: CellValue] = [:]
+            if !missing.isEmpty {
+                let id = cell(row, .ogrn)?.text.trimmed ?? ""
+                guard let matches = index[id], matches.count == 1, let match = matches.first,
+                      missing.allSatisfy({ match[$0]?.text.trimmed.isEmpty == false }) else {
+                    throw ShtrafinatorError.invalidWorkbook(
+                        "строка \(row) листа «\(sheet.name)» — проверь ОГРН. На листе «Реестр» нужна одна запись с этим номером и заполненными реквизитами."
+                    )
+                }
+                extra = match
+            }
+            guard let periodCell = cell(row, .period) ?? extra[.period],
+                  let innCell = cell(row, .inn) ?? extra[.inn],
+                  let nameCell = cell(row, .companyName) ?? extra[.companyName],
                   let fineCell = cell(row, .fine)
             else { continue }
 
@@ -149,30 +185,31 @@ public enum Registry {
                 inn: innCell.text.trimmed,
                 companyName: nameCell.text.trimmed,
                 fine: NumberParsing.number(fineCell),
-                fraudShare: NumberParsing.fraction(cell(row, .fraudShare)),
                 rowNumber: row,
                 director: optionalText(cell(row, .director)),
                 ogrn: optionalText(cell(row, .ogrn)),
                 email: optionalText(cell(row, .email))
             ))
         }
-        return result
+        return (sheet, available, result)
+    }
+
+    public static func readRecords(from url: URL) throws -> [NoticeRecord] {
+        try load(url).records
     }
 
     /// Быстрый анализ файла для превью в интерфейсе.
     public static func inspect(_ url: URL) throws -> RegistryInspection {
-        let sheet = try openSheet(url)
-        let columns = try findColumns(sheet)
-        let records = records(in: sheet, columns: columns)
+        let (sheet, columns, records) = try load(url)
         return RegistryInspection(
             sheetName: sheet.name,
             totalRows: max(0, sheet.maxRow - 1),
             validRowsCount: records.count,
             totalFineSum: records.reduce(0) { $0 + ($1.fine ?? 0) },
-            columnsFound: RegistryField.allCases.filter { columns[$0] != nil },
-            hasDirector: columns[.director] != nil,
-            hasOgrn: columns[.ogrn] != nil,
-            hasEmail: columns[.email] != nil,
+            columnsFound: RegistryField.allCases.filter { columns.contains($0) },
+            hasDirector: columns.contains(.director),
+            hasOgrn: columns.contains(.ogrn),
+            hasEmail: columns.contains(.email),
             samples: records.prefix(5).enumerated().map { index, record in
                 .init(
                     id: index,
