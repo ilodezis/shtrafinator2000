@@ -37,6 +37,11 @@ final class AppModel {
 
     let generator: GeneratorModel
     let scans: ScansModel
+    let updates = UpdateController()
+
+    var processingFiles: Bool {
+        generator.isInspecting || generator.phase == .generating || scans.phase != .idle
+    }
 
     init() {
         let generator = GeneratorModel()

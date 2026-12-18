@@ -2,6 +2,7 @@ name: ci
 
 on:
   push:
+    branches: ['**']
   pull_request:
   schedule:
     - cron: "0 6 * * 1"  # weekly: picks up new Swift toolchain and runner image changes
@@ -34,6 +35,8 @@ jobs:
       # Checks that the SwiftUI app compiles and that the bundle can be assembled.
       - name: Build .app bundle
         run: scripts/build-app.sh
+      - name: Test update signatures
+        run: bash scripts/test-update.sh
       - name: Zip .app bundle
         run: ditto -c -k --keepParent dist/Shtrafinator_2000.app dist/Shtrafinator_2000.zip
       - name: Upload .app bundle

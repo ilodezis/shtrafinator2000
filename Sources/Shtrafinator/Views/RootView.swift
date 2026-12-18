@@ -68,7 +68,10 @@ private struct Sidebar: View {
 }
 
 private struct BrandFooter: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
+        let updates = model.updates
         HStack(spacing: 10) {
             if let logo = AppResources.logo {
                 Image(nsImage: logo)
@@ -76,12 +79,25 @@ private struct BrandFooter: View {
                     .interpolation(.high)
                     .frame(width: 28, height: 28)
             }
-            HStack(spacing: 4) {
-                Text("Штрафинатор")
-                    .font(.callout.weight(.bold))
-                Text("2000")
-                    .font(.callout.weight(.bold).monospaced())
-                    .foregroundStyle(Color.brand)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    Text("Штрафинатор")
+                    Text("2000").foregroundStyle(Color.brand)
+                }
+                .font(.callout.weight(.bold))
+                if let version = updates.version {
+                    Button {
+                        updates.checkNow()
+                    } label: {
+                        Label(updates.available.map { "Обновить до \($0)" } ?? "Версия \(version)",
+                              systemImage: updates.available == nil ? "arrow.clockwise" : "arrow.down.circle.fill")
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(updates.available == nil ? Color.secondary : Color.accentColor)
+                    .disabled(model.processingFiles || !updates.isReady)
+                    .help(model.processingFiles ? "Дождись завершения обработки файлов" : "Проверить обновления")
+                }
             }
             Spacer(minLength: 0)
         }

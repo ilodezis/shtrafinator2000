@@ -14,10 +14,15 @@ struct ShtrafinatorApp: App {
                 .environment(model.scans)
                 .frame(minWidth: 1020, minHeight: 680)
                 .tint(.brand)
+                .task { await model.updates.monitor(model) }
         }
         .defaultSize(width: 1200, height: 780)
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Проверить обновления…") { model.updates.checkNow() }
+                    .disabled(model.processingFiles || !model.updates.isReady)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Открыть реестр…") {
                     model.section = .notices
